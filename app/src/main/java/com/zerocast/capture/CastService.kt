@@ -17,7 +17,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
 import android.view.Surface
 import android.widget.Toast
 import kotlin.math.max
@@ -42,6 +44,16 @@ class CastService : Service() {
     private var surface: Surface? = null
     private var sender: VideoSender? = null
     private var audio: AudioSender? = null
+    private var target: Pair<String, Int>? = null
+    private var currentSize: Pair<Int, Int>? = null
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) resizeIfNeeded()
+        }
+    }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -98,11 +110,33 @@ class CastService : Service() {
         // Required on Android 14+ before creating the virtual display.
         activeProjection.registerCallback(projectionCallback, main)
 
-        val metrics = resources.displayMetrics
+        target = host to port
+        val size = captureSize()
+        val input = startEncoder(size.first, size.second)
+        display = activeProjection.createVirtualDisplay(
+            "ZeroCast", size.first, size.second, resources.displayMetrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, input, null, null,
+        )
+        currentSize = size
+        startVideoSender()
+        audio = AudioSender(activeProjection, host, port).also { it.start() }
+        getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, main)
+    }
+
+    /** Current screen size in its present orientation, limited to MAX_SIDE. */
+    @Suppress("DEPRECATION")
+    private fun captureSize(): Pair<Int, Int> {
+        val metrics = DisplayMetrics()
+        getSystemService(DisplayManager::class.java)
+            .getDisplay(Display.DEFAULT_DISPLAY)
+            .getRealMetrics(metrics)
         val scale = minOf(1f, MAX_SIDE.toFloat() / max(metrics.widthPixels, metrics.heightPixels))
         val width = (metrics.widthPixels * scale / 16).roundToInt() * 16
         val height = (metrics.heightPixels * scale / 16).roundToInt() * 16
+        return width to height
+    }
 
+    private fun startEncoder(width: Int, height: Int): Surface {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
@@ -123,15 +157,48 @@ class CastService : Service() {
         val input = encoder.createInputSurface()
         surface = input
         encoder.start()
+        return input
+    }
 
-        display = activeProjection.createVirtualDisplay(
-            "ZeroCast", width, height, metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, input, null, null,
-        )
+    private fun startVideoSender() {
+        val (host, port) = target ?: return
+        val encoder = codec ?: return
         sender = VideoSender(encoder, host, port) { message ->
             main.post { fail(message, null) }
         }.also { it.start() }
-        audio = AudioSender(activeProjection, host, port).also { it.start() }
+    }
+
+    /** The screen rotated: restart the encoder with the new size, keeping the same capture. */
+    private fun resizeIfNeeded() {
+        val virtualDisplay = display ?: return
+        val size = captureSize()
+        if (size == currentSize) return
+        try {
+            virtualDisplay.surface = null
+            stopVideo()
+            val input = startEncoder(size.first, size.second)
+            virtualDisplay.resize(size.first, size.second, resources.displayMetrics.densityDpi)
+            virtualDisplay.surface = input
+            currentSize = size
+            startVideoSender()
+        } catch (e: Exception) {
+            fail(e.message ?: e.javaClass.simpleName, e)
+        }
+    }
+
+    private fun stopVideo() {
+        sender?.let {
+            it.shutdown()
+            it.join(1000)
+        }
+        sender = null
+        codec?.let {
+            runCatching { it.stop() }
+            it.release()
+        }
+        codec = null
+        surface?.release()
+        surface = null
     }
 
     private fun fail(message: String, error: Throwable?) {
@@ -141,11 +208,7 @@ class CastService : Service() {
     }
 
     private fun release() {
-        sender?.let {
-            it.shutdown()
-            it.join(1000)
-        }
-        sender = null
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         audio?.let {
             it.shutdown()
             it.join(1000)
@@ -158,13 +221,7 @@ class CastService : Service() {
             it.stop()
         }
         projection = null
-        codec?.let {
-            runCatching { it.stop() }
-            it.release()
-        }
-        codec = null
-        surface?.release()
-        surface = null
+        stopVideo()
     }
 
     override fun onDestroy() {

@@ -76,8 +76,8 @@ class Output:
             self.process.terminate()
 
 
-def video_command():
-    return ["ffplay", "-loglevel", "warning", "-fflags", "nobuffer", "-flags", "low_delay",
+def video_command(fullscreen):
+    return ["ffplay", *(["-fs"] if fullscreen else []), "-loglevel", "warning", "-fflags", "nobuffer", "-flags", "low_delay",
             "-probesize", "32", "-analyzeduration", "0", "-sync", "ext", "-noframedrop",
             "-f", "h264", "-i", "pipe:0", "-vf", "setpts=0"]
 
@@ -98,6 +98,7 @@ def main():
     ap.add_argument("--port", type=int, default=5000)
     ap.add_argument("--no-play", action="store_true")
     ap.add_argument("--no-audio", action="store_true")
+    ap.add_argument("--window", action="store_true", help="no abrir en pantalla completa")
     args = ap.parse_args()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -108,7 +109,7 @@ def main():
 
     video = audio = None
     if not args.no_play:
-        video = Output("video", video_command(), limit=4, needs_key=True)
+        video = Output("video", video_command(not args.window), limit=4, needs_key=True)
         if not args.no_audio:
             command = audio_command()
             if command:
