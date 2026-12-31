@@ -116,6 +116,9 @@ def main():
             else:
                 print("Sin audio: instala pulseaudio-utils o alsa-utils.", file=sys.stderr)
 
+    if audio:
+        print(f"Audio: se reproducirá con {audio.process.args[0]}", flush=True)
+    heard_packet = heard_sound = False
     frames = {}
     try:
         while True:
@@ -127,8 +130,15 @@ def main():
                 continue
             payload = packet[HEADER.size:]
             if channel == AUDIO:
-                if audio and flags == 1:
-                    audio.push(payload)
+                if flags == 1:
+                    if not heard_packet:
+                        heard_packet = True
+                        print("Audio: llegan datos del teléfono.", flush=True)
+                    if not heard_sound and any(payload):
+                        heard_sound = True
+                        print("Audio: los datos ya traen sonido.", flush=True)
+                    if audio:
+                        audio.push(payload)
                 continue
             if channel != VIDEO or frag_cnt < 1 or frag_idx >= frag_cnt:
                 continue
