@@ -1,0 +1,86 @@
+package com.zerocast.capture
+
+import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.projection.MediaProjection
+import android.util.Log
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.nio.ByteBuffer
+
+/** Sends the phone's playback audio as raw PCM (48 kHz, stereo, s16le) in 5 ms datagrams. */
+class AudioSender(
+    private val projection: MediaProjection,
+    private val host: String,
+    private val port: Int,
+) : Thread("zerocast-audio") {
+    @Volatile private var running = true
+
+    fun shutdown() {
+        running = false
+    }
+
+    // MainActivity asks for RECORD_AUDIO; without it this thread just logs and ends.
+    @SuppressLint("MissingPermission")
+    override fun run() {
+        var record: AudioRecord? = null
+        try {
+            val capture = AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(48_000)
+                .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                .build()
+            val minimum = AudioRecord.getMinBufferSize(
+                48_000, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT,
+            )
+            val recorder = AudioRecord.Builder()
+                .setAudioPlaybackCaptureConfig(capture)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(maxOf(minimum, CHUNK * 4))
+                .build()
+            record = recorder
+            recorder.startRecording()
+            DatagramSocket().use { socket ->
+                val address = InetAddress.getByName(host)
+                val pcm = ByteArray(CHUNK)
+                val packet = ByteArray(HEADER_SIZE + CHUNK)
+                var sequence = 0
+                while (running) {
+                    val read = recorder.read(pcm, 0, CHUNK)
+                    if (read < 0) error("AudioRecord.read devolvió $read")
+                    if (read == 0) continue
+                    ByteBuffer.wrap(packet)
+                        .put("ZCST".toByteArray(Charsets.US_ASCII))
+                        .put(1.toByte()) // version
+                        .put(2.toByte()) // channel: audio
+                        .putShort(1) // flags: PCM s16le
+                        .putInt(sequence++)
+                        .putShort(0)
+                        .putShort(1)
+                        .put(pcm, 0, read)
+                    runCatching {
+                        socket.send(DatagramPacket(packet, HEADER_SIZE + read, address, port))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("ZeroCast", "audio failed", e)
+        } finally {
+            record?.release()
+        }
+    }
+
+    private companion object {
+        const val HEADER_SIZE = 16
+        const val CHUNK = 960 // 5 ms
+    }
+}

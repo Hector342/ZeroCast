@@ -1,5 +1,6 @@
 package com.zerocast
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
@@ -31,6 +32,17 @@ class MainActivity : AppCompatActivity() {
             } else status.text = "Permiso de captura cancelado."
         }
 
+    private val audioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) status.text = "Sin permiso de micrófono: se enviará solo video."
+            requestCapture()
+        }
+
+    private fun requestCapture() {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projectionLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         status = TextView(this).apply {
@@ -53,8 +65,8 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 preferences.edit().putString("host", host).apply()
-                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                projectionLauncher.launch(manager.createScreenCaptureIntent())
+                // Android requires this permission to capture playback audio.
+                audioPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
         val stop = Button(this).apply {

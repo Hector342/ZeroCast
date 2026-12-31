@@ -14,5 +14,6 @@ Video starts with H.264/AVC Annex-B access units. Target fragment payload <=1200
 Incomplete frames expire quickly; stale video is dropped instead of queued. SPS/PPS must be sent
 at session start and after encoder format changes.
 
-Audio channel 2 is reserved. Planned codec: Opus, 48 kHz stereo, with timestamps in protocol v2.
+Audio channel 2: raw PCM s16le, 48 kHz stereo, 5 ms per datagram (flags = 1, frame_id = sequence).
+
 Adaptive feedback will report loss, receive rate, decode time and queue depth.

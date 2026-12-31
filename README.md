@@ -5,7 +5,8 @@ Proyecto experimental de transmisión local Android → Linux.
 ## Estado
 - Captura de pantalla, codificación H.264 y envío UDP: implementados (sin probar en un teléfono).
 - Receptor Linux con ffplay: incluido.
-- Audio, Wi-Fi Direct y bitrate adaptativo: pendientes.
+- Audio del teléfono (PCM 48 kHz): implementado. Algunas apps no permiten capturarlo.
+- Wi-Fi Direct y bitrate adaptativo: pendientes.
 
 ## Uso
 1. Inicia el receptor en Linux.
@@ -14,7 +15,7 @@ Proyecto experimental de transmisión local Android → Linux.
 ## Debian 13
 ```bash
 sudo apt update
-sudo apt install python3 ffmpeg
+sudo apt install python3 ffmpeg pulseaudio-utils
 cd linux
 python3 zerocast_receiver.py --bind 0.0.0.0 --port 5000
 ```

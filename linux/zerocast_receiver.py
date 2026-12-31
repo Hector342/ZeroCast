@@ -1,36 +1,120 @@
 #!/usr/bin/env python3
-"""ZeroCast UDP receiver scaffold. Wire header is 16 bytes, network byte order."""
+"""ZeroCast UDP receiver. Wire header is 16 bytes, network byte order."""
 import argparse
+import collections
+import fcntl
+import shutil
 import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 HEADER = struct.Struct("!4sBBHIHH")
 MAGIC = b"ZCST"
-VERSION, VIDEO = 1, 1
+VERSION, VIDEO, AUDIO = 1, 1, 2
 MAX_FRAME_BYTES = 4 * 1024 * 1024
-FRAME_TIMEOUT = 0.35
+FRAME_TIMEOUT = 0.2
+# Access unit delimiter: tells the H.264 parser the frame ended, without waiting for the next one.
+AUD = b"\x00\x00\x00\x01\x09\xf0"
+
+
+def is_key_frame(data):
+    """True if the access unit starts with an SPS (the app sends it with every key frame)."""
+    start = data.find(b"\x00\x00\x01")
+    return 0 <= start < 3 and len(data) > start + 3 and data[start + 3] & 0x1F == 7
+
+
+class Output:
+    """Feeds a player from its own thread and drops data instead of accumulating delay."""
+
+    def __init__(self, name, command, limit, needs_key=False, pipe_size=None):
+        self.name, self.limit, self.needs_key = name, limit, needs_key
+        self.waiting_key = needs_key
+        self.queue = collections.deque()
+        self.ready = threading.Condition()
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, bufsize=0)
+        if pipe_size:
+            try:
+                fcntl.fcntl(self.process.stdin, getattr(fcntl, "F_SETPIPE_SZ", 1031), pipe_size)
+            except OSError:
+                pass
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def push(self, data):
+        with self.ready:
+            if len(self.queue) >= self.limit:
+                if self.needs_key:
+                    # H.264 cannot skip single frames: discard and resume at a key frame.
+                    self.queue.clear()
+                    self.waiting_key = True
+                else:
+                    self.queue.popleft()
+            if self.waiting_key:
+                if not is_key_frame(data):
+                    return
+                self.waiting_key = False
+            self.queue.append(data)
+            self.ready.notify()
+
+    def _run(self):
+        while True:
+            with self.ready:
+                while not self.queue:
+                    self.ready.wait()
+                data = memoryview(self.queue.popleft())
+            try:
+                while data:
+                    data = data[self.process.stdin.write(data):]
+            except (BrokenPipeError, OSError):
+                print(f"El reproductor de {self.name} terminó.", file=sys.stderr)
+                return
+
+    def close(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+
+
+def video_command():
+    return ["ffplay", "-loglevel", "warning", "-fflags", "nobuffer", "-flags", "low_delay",
+            "-probesize", "32", "-analyzeduration", "0", "-sync", "ext", "-noframedrop",
+            "-f", "h264", "-i", "pipe:0", "-vf", "setpts=0"]
+
+
+def audio_command():
+    if shutil.which("pacat"):
+        return ["pacat", "--playback", "--raw", "--format=s16le", "--rate=48000",
+                "--channels=2", "--latency-msec=40"]
+    if shutil.which("aplay"):
+        return ["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", "48000", "-c", "2",
+                "--buffer-time=60000"]
+    return None
+
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bind", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=5000)
     ap.add_argument("--no-play", action="store_true")
+    ap.add_argument("--no-audio", action="store_true")
     args = ap.parse_args()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+    # A large socket buffer would hold seconds of old video when the computer falls behind.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 512 * 1024)
     sock.bind((args.bind, args.port))
     print(f"ZeroCast escuchando en {args.bind}:{args.port}", flush=True)
 
-    player = None
+    video = audio = None
     if not args.no_play:
-        player = subprocess.Popen(
-            ["ffplay", "-loglevel", "warning", "-fflags", "nobuffer",
-             "-flags", "low_delay", "-framedrop", "-f", "h264", "-framerate", "60", "-i", "pipe:0"],
-            stdin=subprocess.PIPE)
+        video = Output("video", video_command(), limit=4, needs_key=True)
+        if not args.no_audio:
+            command = audio_command()
+            if command:
+                audio = Output("audio", command, limit=12, pipe_size=4096)
+            else:
+                print("Sin audio: instala pulseaudio-utils o alsa-utils.", file=sys.stderr)
 
     frames = {}
     try:
@@ -38,11 +122,15 @@ def main():
             packet, _ = sock.recvfrom(65535)
             if len(packet) <= HEADER.size:
                 continue
-            magic, version, channel, _flags, frame_id, frag_idx, frag_cnt = HEADER.unpack_from(packet)
-            if magic != MAGIC or version != VERSION or channel != VIDEO:
+            magic, version, channel, flags, frame_id, frag_idx, frag_cnt = HEADER.unpack_from(packet)
+            if magic != MAGIC or version != VERSION:
                 continue
             payload = packet[HEADER.size:]
-            if frag_cnt < 1 or frag_idx >= frag_cnt:
+            if channel == AUDIO:
+                if audio and flags == 1:
+                    audio.push(payload)
+                continue
+            if channel != VIDEO or frag_cnt < 1 or frag_idx >= frag_cnt:
                 continue
             now = time.monotonic()
             for key, value in list(frames.items()):
@@ -59,19 +147,16 @@ def main():
             if len(item["parts"]) == item["count"]:
                 access_unit = b"".join(item["parts"][i] for i in range(item["count"]))
                 del frames[frame_id]
-                if player and player.poll() is None:
-                    try:
-                        player.stdin.write(access_unit)
-                        player.stdin.flush()
-                    except (BrokenPipeError, OSError):
-                        print("ffplay terminó; recepción continúa sin reproducción.", file=sys.stderr)
-                        player = None
+                if video:
+                    video.push(access_unit + AUD)
     except KeyboardInterrupt:
         print("\nDeteniendo ZeroCast.")
     finally:
         sock.close()
-        if player and player.poll() is None:
-            player.terminate()
+        for output in (video, audio):
+            if output:
+                output.close()
+
 
 if __name__ == "__main__":
     main()

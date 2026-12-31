@@ -41,6 +41,7 @@ class CastService : Service() {
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
     private var sender: VideoSender? = null
+    private var audio: AudioSender? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -109,6 +110,12 @@ class CastService : Service() {
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+            // 90/120 Hz screens would otherwise feed the encoder faster than 30 fps.
+            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, 30f)
+            // Low-latency hints; encoders ignore the ones they do not support.
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            setInteger(MediaFormat.KEY_LATENCY, 1)
+            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         }
         val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         codec = encoder
@@ -124,6 +131,7 @@ class CastService : Service() {
         sender = VideoSender(encoder, host, port) { message ->
             main.post { fail(message, null) }
         }.also { it.start() }
+        audio = AudioSender(activeProjection, host, port).also { it.start() }
     }
 
     private fun fail(message: String, error: Throwable?) {
@@ -138,6 +146,11 @@ class CastService : Service() {
             it.join(1000)
         }
         sender = null
+        audio?.let {
+            it.shutdown()
+            it.join(1000)
+        }
+        audio = null
         display?.release()
         display = null
         projection?.let {
