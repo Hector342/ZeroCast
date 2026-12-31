@@ -76,7 +76,12 @@ class Output:
             self.process.terminate()
 
 
-def video_command(fullscreen):
+def video_command(fullscreen, use_ffplay):
+    if not use_ffplay and shutil.which("mpv"):
+        return ["mpv", *(["--fs"] if fullscreen else []), "--profile=low-latency", "--untimed",
+                "--no-cache", "--no-audio", "--hwdec=auto-safe", "--vd-lavc-threads=1",
+                "--demuxer=lavf", "--demuxer-lavf-format=h264", "--demuxer-lavf-probesize=32",
+                "--demuxer-lavf-analyzeduration=0", "--msg-level=all=warn", "-"]
     return ["ffplay", *(["-fs"] if fullscreen else []), "-loglevel", "warning", "-fflags", "nobuffer", "-flags", "low_delay",
             "-probesize", "32", "-analyzeduration", "0", "-sync", "ext", "-noframedrop",
             "-f", "h264", "-i", "pipe:0", "-vf", "setpts=0"]
@@ -85,7 +90,7 @@ def video_command(fullscreen):
 def audio_command():
     if shutil.which("pacat"):
         return ["pacat", "--playback", "--raw", "--format=s16le", "--rate=48000",
-                "--channels=2", "--latency-msec=40"]
+                "--channels=2", "--latency-msec=30"]
     if shutil.which("aplay"):
         return ["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", "48000", "-c", "2",
                 "--buffer-time=60000"]
@@ -98,6 +103,7 @@ def main():
     ap.add_argument("--port", type=int, default=5000)
     ap.add_argument("--no-play", action="store_true")
     ap.add_argument("--no-audio", action="store_true")
+    ap.add_argument("--ffplay", action="store_true", help="usar ffplay aunque mpv esté instalado")
     ap.add_argument("--window", action="store_true", help="no abrir en pantalla completa")
     args = ap.parse_args()
 
@@ -109,7 +115,7 @@ def main():
 
     video = audio = None
     if not args.no_play:
-        video = Output("video", video_command(not args.window), limit=4, needs_key=True)
+        video = Output("video", video_command(not args.window, args.ffplay), limit=4, needs_key=True)
         if not args.no_audio:
             command = audio_command()
             if command:
@@ -117,6 +123,8 @@ def main():
             else:
                 print("Sin audio: instala pulseaudio-utils o alsa-utils.", file=sys.stderr)
 
+    if video:
+        print(f"Video: se reproducirá con {video.process.args[0]}", flush=True)
     if audio:
         print(f"Audio: se reproducirá con {audio.process.args[0]}", flush=True)
     heard_packet = heard_sound = False

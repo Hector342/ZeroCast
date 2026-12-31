@@ -28,6 +28,7 @@ class VideoSender(
     override fun run() {
         try {
             DatagramSocket().use { socket ->
+                socket.trafficClass = 0xA0 // Wi-Fi video priority
                 val address = InetAddress.getByName(host)
                 val info = MediaCodec.BufferInfo()
                 while (running) {

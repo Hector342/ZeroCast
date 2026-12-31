@@ -15,7 +15,7 @@ Proyecto experimental de transmisión local Android → Linux.
 ## Debian 13
 ```bash
 sudo apt update
-sudo apt install python3 ffmpeg pulseaudio-utils
+sudo apt install python3 ffmpeg pulseaudio-utils mpv
 cd linux
 python3 zerocast_receiver.py --bind 0.0.0.0 --port 5000
 ```

@@ -139,13 +139,13 @@ class CastService : Service() {
     private fun startEncoder(width: Int, height: Int): Surface {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+            setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000)
+            setInteger(MediaFormat.KEY_FRAME_RATE, 60)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
-            // 90/120 Hz screens would otherwise feed the encoder faster than 30 fps.
-            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, 30f)
+            // 90/120 Hz screens would otherwise feed the encoder faster than 60 fps.
+            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, 60f)
             // Low-latency hints; encoders ignore the ones they do not support.
             setInteger(MediaFormat.KEY_PRIORITY, 0)
             setInteger(MediaFormat.KEY_LATENCY, 1)

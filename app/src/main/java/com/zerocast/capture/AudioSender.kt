@@ -50,6 +50,7 @@ class AudioSender(
             record = recorder
             recorder.startRecording()
             DatagramSocket().use { socket ->
+                socket.trafficClass = 0xC0 // Wi-Fi voice priority
                 val address = InetAddress.getByName(host)
                 val pcm = ByteArray(CHUNK)
                 val packet = ByteArray(HEADER_SIZE + CHUNK)
