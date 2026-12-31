@@ -29,7 +29,7 @@ def main():
     if not args.no_play:
         player = subprocess.Popen(
             ["ffplay", "-loglevel", "warning", "-fflags", "nobuffer",
-             "-flags", "low_delay", "-framedrop", "-f", "h264", "-i", "pipe:0"],
+             "-flags", "low_delay", "-framedrop", "-f", "h264", "-framerate", "60", "-i", "pipe:0"],
             stdin=subprocess.PIPE)
 
     frames = {}

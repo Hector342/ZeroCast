@@ -2,16 +2,14 @@
 
 Proyecto experimental de transmisión local Android → Linux.
 
-## Estado honesto del starter
-- Estructura Android/Kotlin y pantalla inicial: incluida.
-- Permiso MediaProjection y servicio foreground: scaffold incluido.
-- Emisor MediaCodec/UDP: pendiente.
-- Receptor UDP H.264: scaffold funcional para datagramas del protocolo.
-- Audio Opus y sincronización: pendiente.
-- Hotspot: primer transporte previsto.
-- Wi-Fi Direct: backend previsto, negociación P2P aún pendiente.
+## Estado
+- Captura de pantalla, codificación H.264 y envío UDP: implementados (sin probar en un teléfono).
+- Receptor Linux con ffplay: incluido.
+- Audio, Wi-Fi Direct y bitrate adaptativo: pendientes.
 
-No es todavía un Chromecast funcional ni una aplicación lista para instalar.
+## Uso
+1. Inicia el receptor en Linux.
+2. En la app, escribe la IP del equipo Linux y toca "Iniciar transmisión".
 
 ## Debian 13
 ```bash

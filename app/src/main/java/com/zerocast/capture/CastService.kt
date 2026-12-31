@@ -2,14 +2,28 @@ package com.zerocast.capture
 
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import android.view.Surface
+import android.widget.Toast
+import kotlin.math.max
+import kotlin.math.roundToInt
 
-/** Lifecycle scaffold. MediaCodec, VirtualDisplay, audio and UDP are the next milestone. */
+/** Captures the screen, encodes it as H.264 and streams it over UDP. */
 class CastService : Service() {
     companion object {
         const val ACTION_START = "com.zerocast.action.START"
@@ -18,35 +32,132 @@ class CastService : Service() {
         const val EXTRA_HOST = "host"
         const val EXTRA_PORT = "port"
         private const val CHANNEL_ID = "zerocast_capture"
+        private const val MAX_SIDE = 1280
     }
+
+    private val main = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
+    private var display: VirtualDisplay? = null
+    private var codec: MediaCodec? = null
+    private var surface: Surface? = null
+    private var sender: VideoSender? = null
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            stopSelf()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
-        getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "ZeroCast capture", android.app.NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "ZeroCast capture", NotificationManager.IMPORTANCE_LOW)
         )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != ACTION_START) { stopSelf(); return START_NOT_STICKY }
-        startForeground(41, Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("ZeroCast")
-            .setContentText("Servicio de captura preparado")
-            .setSmallIcon(android.R.drawable.presence_video_online)
-            .setOngoing(true).build())
+        if (intent?.action != ACTION_START) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startForeground(
+            41,
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("ZeroCast")
+                .setContentText("Transmitiendo la pantalla")
+                .setSmallIcon(android.R.drawable.presence_video_online)
+                .setOngoing(true)
+                .build(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+        )
+        release()
         val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         @Suppress("DEPRECATION")
-        val data = if (Build.VERSION.SDK_INT >= 33)
+        val data: Intent? = if (Build.VERSION.SDK_INT >= 33)
             intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
         else intent.getParcelableExtra(EXTRA_RESULT_DATA)
-        if (data == null) { stopSelf(); return START_NOT_STICKY }
-        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projection = manager.getMediaProjection(code, data)
-        // TODO: callback + VirtualDisplay + MediaCodec surface + UDP sender.
+        val host = intent.getStringExtra(EXTRA_HOST)
+        if (data == null || host.isNullOrBlank()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        try {
+            startCast(code, data, host, intent.getIntExtra(EXTRA_PORT, 5000))
+        } catch (e: Exception) {
+            fail(e.message ?: e.javaClass.simpleName, e)
+        }
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() { projection?.stop(); projection = null; super.onDestroy() }
+    private fun startCast(code: Int, data: Intent, host: String, port: Int) {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val activeProjection = manager.getMediaProjection(code, data)
+            ?: error("Android no entregó el permiso de captura")
+        projection = activeProjection
+        // Required on Android 14+ before creating the virtual display.
+        activeProjection.registerCallback(projectionCallback, main)
+
+        val metrics = resources.displayMetrics
+        val scale = minOf(1f, MAX_SIDE.toFloat() / max(metrics.widthPixels, metrics.heightPixels))
+        val width = (metrics.widthPixels * scale / 16).roundToInt() * 16
+        val height = (metrics.heightPixels * scale / 16).roundToInt() * 16
+
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
+            setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+        }
+        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        codec = encoder
+        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        val input = encoder.createInputSurface()
+        surface = input
+        encoder.start()
+
+        display = activeProjection.createVirtualDisplay(
+            "ZeroCast", width, height, metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, input, null, null,
+        )
+        sender = VideoSender(encoder, host, port) { message ->
+            main.post { fail(message, null) }
+        }.also { it.start() }
+    }
+
+    private fun fail(message: String, error: Throwable?) {
+        Log.e("ZeroCast", message, error)
+        Toast.makeText(this, "ZeroCast: $message", Toast.LENGTH_LONG).show()
+        stopSelf()
+    }
+
+    private fun release() {
+        sender?.let {
+            it.shutdown()
+            it.join(1000)
+        }
+        sender = null
+        display?.release()
+        display = null
+        projection?.let {
+            it.unregisterCallback(projectionCallback)
+            it.stop()
+        }
+        projection = null
+        codec?.let {
+            runCatching { it.stop() }
+            it.release()
+        }
+        codec = null
+        surface?.release()
+        surface = null
+    }
+
+    override fun onDestroy() {
+        release()
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
