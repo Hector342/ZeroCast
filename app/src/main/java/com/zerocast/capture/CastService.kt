@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -22,6 +23,8 @@ import android.util.Log
 import android.view.Display
 import android.view.Surface
 import android.widget.Toast
+import com.zerocast.Quality
+import com.zerocast.Settings
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -34,7 +37,10 @@ class CastService : Service() {
         const val EXTRA_HOST = "host"
         const val EXTRA_PORT = "port"
         private const val CHANNEL_ID = "zerocast_capture"
-        private const val MAX_SIDE = 1280
+
+        /** Read by the screen to show whether a transmission is active. */
+        @Volatile var running = false
+            private set
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -45,7 +51,17 @@ class CastService : Service() {
     private var sender: VideoSender? = null
     private var audio: AudioSender? = null
     private var target: Pair<String, Int>? = null
-    private var currentSize: Pair<Int, Int>? = null
+    private var currentConfig: Pair<Pair<Int, Int>, Quality>? = null
+
+    private val preferences by lazy { getSharedPreferences(Settings.FILE, MODE_PRIVATE) }
+    private val quality get() = Quality.from(preferences.getString(Settings.QUALITY, null))
+    private val volume get() = preferences.getInt(Settings.VOLUME, 100)
+
+    // Kept in a field: SharedPreferences only holds a weak reference to its listeners.
+    private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == Settings.VOLUME) audio?.volume = volume
+        if (key == Settings.QUALITY) resizeIfNeeded()
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {}
@@ -111,41 +127,47 @@ class CastService : Service() {
         activeProjection.registerCallback(projectionCallback, main)
 
         target = host to port
-        val size = captureSize()
-        val input = startEncoder(size.first, size.second)
+        val selected = quality
+        val size = captureSize(selected)
+        val input = startEncoder(size.first, size.second, selected)
         display = activeProjection.createVirtualDisplay(
             "ZeroCast", size.first, size.second, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, input, null, null,
         )
-        currentSize = size
+        currentConfig = size to selected
         startVideoSender()
-        audio = AudioSender(activeProjection, host, port).also { it.start() }
+        audio = AudioSender(activeProjection, host, port).also {
+            it.volume = volume
+            it.start()
+        }
+        preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
+        running = true
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, main)
     }
 
     /** Current screen size in its present orientation, limited to MAX_SIDE. */
     @Suppress("DEPRECATION")
-    private fun captureSize(): Pair<Int, Int> {
+    private fun captureSize(selected: Quality): Pair<Int, Int> {
         val metrics = DisplayMetrics()
         getSystemService(DisplayManager::class.java)
             .getDisplay(Display.DEFAULT_DISPLAY)
             .getRealMetrics(metrics)
-        val scale = minOf(1f, MAX_SIDE.toFloat() / max(metrics.widthPixels, metrics.heightPixels))
+        val scale = minOf(1f, selected.maxSide.toFloat() / max(metrics.widthPixels, metrics.heightPixels))
         val width = (metrics.widthPixels * scale / 16).roundToInt() * 16
         val height = (metrics.heightPixels * scale / 16).roundToInt() * 16
         return width to height
     }
 
-    private fun startEncoder(width: Int, height: Int): Surface {
+    private fun startEncoder(width: Int, height: Int, selected: Quality): Surface {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 8_000_000)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+            setInteger(MediaFormat.KEY_BIT_RATE, selected.bitrate)
+            setInteger(MediaFormat.KEY_FRAME_RATE, selected.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
-            // 90/120 Hz screens would otherwise feed the encoder faster than 60 fps.
-            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, 60f)
+            // 90/120 Hz screens would otherwise feed the encoder faster than selected.
+            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, selected.fps.toFloat())
             // Low-latency hints; encoders ignore the ones they do not support.
             setInteger(MediaFormat.KEY_PRIORITY, 0)
             setInteger(MediaFormat.KEY_LATENCY, 1)
@@ -168,18 +190,19 @@ class CastService : Service() {
         }.also { it.start() }
     }
 
-    /** The screen rotated: restart the encoder with the new size, keeping the same capture. */
+    /** Rotation or quality change: restart the encoder, keeping the same capture. */
     private fun resizeIfNeeded() {
         val virtualDisplay = display ?: return
-        val size = captureSize()
-        if (size == currentSize) return
+        val selected = quality
+        val size = captureSize(selected)
+        if (size to selected == currentConfig) return
         try {
             virtualDisplay.surface = null
             stopVideo()
-            val input = startEncoder(size.first, size.second)
+            val input = startEncoder(size.first, size.second, selected)
             virtualDisplay.resize(size.first, size.second, resources.displayMetrics.densityDpi)
             virtualDisplay.surface = input
-            currentSize = size
+            currentConfig = size to selected
             startVideoSender()
         } catch (e: Exception) {
             fail(e.message ?: e.javaClass.simpleName, e)
@@ -208,6 +231,8 @@ class CastService : Service() {
     }
 
     private fun release() {
+        running = false
+        preferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         audio?.let {
             it.shutdown()

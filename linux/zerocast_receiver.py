@@ -109,13 +109,13 @@ def main():
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     # A large socket buffer would hold seconds of old video when the computer falls behind.
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 512 * 1024)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024 * 1024)
     sock.bind((args.bind, args.port))
     print(f"ZeroCast escuchando en {args.bind}:{args.port}", flush=True)
 
     video = audio = None
     if not args.no_play:
-        video = Output("video", video_command(not args.window, args.ffplay), limit=4, needs_key=True)
+        video = Output("video", video_command(not args.window, args.ffplay), limit=12, needs_key=True)
         if not args.no_audio:
             command = audio_command()
             if command:

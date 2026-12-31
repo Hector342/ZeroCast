@@ -20,6 +20,9 @@ class AudioSender(
 ) : Thread("zerocast-audio") {
     @Volatile private var running = true
 
+    /** Volume heard on the computer, 0 to 100. */
+    @Volatile var volume = 100
+
     fun shutdown() {
         running = false
     }
@@ -59,6 +62,7 @@ class AudioSender(
                     val read = recorder.read(pcm, 0, CHUNK)
                     if (read < 0) error("AudioRecord.read devolvió $read")
                     if (read == 0) continue
+                    applyVolume(pcm, read, volume)
                     ByteBuffer.wrap(packet)
                         .put("ZCST".toByteArray(Charsets.US_ASCII))
                         .put(1.toByte()) // version
@@ -77,6 +81,16 @@ class AudioSender(
             Log.e("ZeroCast", "audio failed", e)
         } finally {
             record?.release()
+        }
+    }
+
+    private fun applyVolume(pcm: ByteArray, length: Int, percent: Int) {
+        if (percent >= 100) return
+        for (i in 0 until length - 1 step 2) {
+            val sample = (pcm[i].toInt() and 0xFF) or (pcm[i + 1].toInt() shl 8)
+            val scaled = sample * percent / 100
+            pcm[i] = scaled.toByte()
+            pcm[i + 1] = (scaled shr 8).toByte()
         }
     }
 

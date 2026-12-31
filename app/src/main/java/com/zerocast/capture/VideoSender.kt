@@ -63,6 +63,8 @@ class VideoSender(
         val count = (frame.size + MAX_PAYLOAD - 1) / MAX_PAYLOAD
         if (count > 0xFFFF) return
         for (i in 0 until count) {
+            // Spread large key frames a little so Wi-Fi buffers do not overflow.
+            if (i > 0 && i % 16 == 0) sleep(1)
             val offset = i * MAX_PAYLOAD
             val length = min(MAX_PAYLOAD, frame.size - offset)
             ByteBuffer.wrap(packet)
