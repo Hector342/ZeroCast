@@ -50,11 +50,14 @@ Para terminar: **Detener** en la app y `Ctrl+C` en la PC.
 | Opción | Efecto |
 |---|---|
 | `--window` | Abre en ventana en vez de pantalla completa |
+| `--fill` | Llena la pantalla recortando bordes, sin deformar (solo mpv) |
+| `--stretch` | Estira la imagen a toda la pantalla; la deforma (solo mpv) |
+| `--screen HDMI-1` | Abre el video en esa salida; los nombres salen con `xrandr` (solo mpv) |
 | `--ffplay` | Usa `ffplay` aunque `mpv` esté instalado |
 | `--no-audio` | Solo video |
 | `--port N` | Otro puerto (la app usa 5000) |
 
-En la ventana de video, `f` alterna pantalla completa y `q` la cierra.
+En la ventana de video, `f` alterna pantalla completa, `w` acerca la imagen, `W` la aleja y `q` la cierra.
 
 ### Calidad y volumen
 | Calidad | Ajustes |

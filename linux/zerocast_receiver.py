@@ -76,12 +76,21 @@ class Output:
             self.process.terminate()
 
 
-def video_command(fullscreen, use_ffplay):
+def video_command(fullscreen, use_ffplay, fill=False, stretch=False, screen=None):
     if not use_ffplay and shutil.which("mpv"):
-        return ["mpv", *(["--fs"] if fullscreen else []), "--profile=low-latency", "--untimed",
+        picture = []
+        if fill:
+            picture.append("--panscan=1.0")  # enlarge and crop, without deforming
+        if stretch:
+            picture.append("--keepaspect=no")
+        if screen:
+            picture += [f"--screen-name={screen}", f"--fs-screen-name={screen}"]
+        return ["mpv", *(["--fs"] if fullscreen else []), *picture, "--profile=low-latency", "--untimed",
                 "--no-cache", "--no-audio", "--hwdec=auto-safe", "--vd-lavc-threads=1",
                 "--demuxer=lavf", "--demuxer-lavf-format=h264", "--demuxer-lavf-probesize=32",
                 "--demuxer-lavf-analyzeduration=0", "--msg-level=all=warn", "-"]
+    if fill or stretch or screen:
+        print("--fill, --stretch y --screen solo funcionan con mpv.", file=sys.stderr)
     return ["ffplay", *(["-fs"] if fullscreen else []), "-loglevel", "warning", "-fflags", "nobuffer", "-flags", "low_delay",
             "-probesize", "32", "-analyzeduration", "0", "-sync", "ext", "-noframedrop",
             "-f", "h264", "-i", "pipe:0", "-vf", "setpts=0"]
@@ -105,6 +114,9 @@ def main():
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--ffplay", action="store_true", help="usar ffplay aunque mpv esté instalado")
     ap.add_argument("--window", action="store_true", help="no abrir en pantalla completa")
+    ap.add_argument("--fill", action="store_true", help="llenar la pantalla recortando bordes")
+    ap.add_argument("--stretch", action="store_true", help="estirar a toda la pantalla (deforma)")
+    ap.add_argument("--screen", metavar="NOMBRE", help="salida donde abrir el video, p. ej. HDMI-1")
     args = ap.parse_args()
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -115,7 +127,8 @@ def main():
 
     video = audio = None
     if not args.no_play:
-        video = Output("video", video_command(not args.window, args.ffplay), limit=12, needs_key=True)
+        video = Output("video", video_command(not args.window, args.ffplay,
+                                               args.fill, args.stretch, args.screen), limit=12, needs_key=True)
         if not args.no_audio:
             command = audio_command()
             if command:
