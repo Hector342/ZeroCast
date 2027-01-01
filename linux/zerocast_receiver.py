@@ -86,7 +86,11 @@ def video_command(fullscreen, use_ffplay, fill=False, stretch=False, screen=None
         if screen:
             picture += [f"--screen-name={screen}", f"--fs-screen-name={screen}"]
         return ["mpv", *(["--fs"] if fullscreen else []), *picture, "--profile=low-latency", "--untimed",
-                "--no-cache", "--no-audio", "--hwdec=auto-safe", "--vd-lavc-threads=1",
+                "--no-cache", "--no-audio",
+                # Raw H.264 carries no frame rate: without this mpv assumes 25 fps.
+                "--container-fps-override=60",
+                # Show each frame as soon as it is decoded, with no queue in the GPU driver.
+                "--video-sync=desync", "--swapchain-depth=1", "--opengl-swapinterval=0", "--hwdec=auto-safe", "--vd-lavc-threads=1",
                 "--demuxer=lavf", "--demuxer-lavf-format=h264", "--demuxer-lavf-probesize=32",
                 "--demuxer-lavf-analyzeduration=0", "--msg-level=all=warn", "-"]
     if fill or stretch or screen:
@@ -142,6 +146,7 @@ def main():
         print(f"Audio: se reproducirá con {audio.process.args[0]}", flush=True)
     heard_packet = heard_sound = False
     frames = {}
+    shown, since = 0, time.monotonic()
     try:
         while True:
             packet, _ = sock.recvfrom(65535)
@@ -181,6 +186,10 @@ def main():
                 del frames[frame_id]
                 if video:
                     video.push(access_unit + AUD)
+                shown += 1
+                if now - since >= 5:
+                    print(f"Video: {shown / (now - since):.0f} fps recibidos.", flush=True)
+                    shown, since = 0, now
     except KeyboardInterrupt:
         print("\nDeteniendo ZeroCast.")
     finally:

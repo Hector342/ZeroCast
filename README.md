@@ -65,6 +65,8 @@ En la ventana de video, `f` alterna pantalla completa, `w` acerca la imagen, `W`
 | Baja | 854 px, 30 fps, 3 Mbps |
 | **Normal** (predeterminada) | 1280 px, 60 fps, 8 Mbps |
 | Alta | 1920 px, 60 fps, 14 Mbps |
+| Fluida | 1280 px, 120 fps, 12 Mbps |
+| Ultra | 2560 px, 60 fps, 24 Mbps |
 
 El control de volumen (0 a 100 %) ajusta el audio que se envía. El volumen de la PC marca el máximo.
 

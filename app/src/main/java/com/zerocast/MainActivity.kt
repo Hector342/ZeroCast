@@ -53,7 +53,8 @@ class MainActivity : AppCompatActivity() {
 
         val summary = findViewById<TextView>(R.id.qualitySummary)
         val group = findViewById<MaterialButtonToggleGroup>(R.id.quality)
-        val ids = mapOf(Quality.LOW to R.id.low, Quality.NORMAL to R.id.normal, Quality.HIGH to R.id.high)
+        val ids = mapOf(Quality.LOW to R.id.low, Quality.NORMAL to R.id.normal, Quality.HIGH to R.id.high,
+            Quality.FLUID to R.id.fluid, Quality.ULTRA to R.id.ultra)
         val saved = Quality.from(preferences.getString(Settings.QUALITY, null))
         group.check(ids.getValue(saved))
         summary.text = saved.summary

@@ -67,14 +67,19 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:orientation="vertical"
                     app:selectionRequired="true"
                     app:singleSelection="true">
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/low" style="@style/ZeroChoice" android:text="Baja" />
+                        android:id="@+id/low" style="@style/ZeroChoice" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_weight="0" android:text="Baja" />
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/normal" style="@style/ZeroChoice" android:text="Normal" />
+                        android:id="@+id/normal" style="@style/ZeroChoice" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_weight="0" android:text="Normal" />
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/high" style="@style/ZeroChoice" android:text="Alta" />
+                        android:id="@+id/high" style="@style/ZeroChoice" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_weight="0" android:text="Alta" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/fluid" style="@style/ZeroChoice" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_weight="0" android:text="Fluida" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/ultra" style="@style/ZeroChoice" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_weight="0" android:text="Ultra" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
                 <TextView
                     android:id="@+id/qualitySummary"

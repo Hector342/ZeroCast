@@ -1,6 +1,7 @@
 package com.zerocast.capture
 
 import android.media.MediaCodec
+import android.os.Process
 import android.util.Log
 import java.io.IOException
 import java.net.DatagramPacket
@@ -26,6 +27,7 @@ class VideoSender(
     }
 
     override fun run() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
         try {
             DatagramSocket().use { socket ->
                 socket.trafficClass = 0xA0 // Wi-Fi video priority

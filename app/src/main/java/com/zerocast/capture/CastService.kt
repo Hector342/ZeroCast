@@ -170,6 +170,7 @@ class CastService : Service() {
             setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, selected.fps.toFloat())
             // Low-latency hints; encoders ignore the ones they do not support.
             setInteger(MediaFormat.KEY_PRIORITY, 0)
+            setInteger(MediaFormat.KEY_OPERATING_RATE, selected.fps)
             setInteger(MediaFormat.KEY_LATENCY, 1)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         }
