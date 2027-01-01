@@ -4,11 +4,15 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioManager
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -55,11 +59,25 @@ class CastService : Service() {
 
     private val preferences by lazy { getSharedPreferences(Settings.FILE, MODE_PRIVATE) }
     private val quality get() = Quality.from(preferences.getString(Settings.QUALITY, null))
-    private val volume get() = preferences.getInt(Settings.VOLUME, 100)
+    /** Slider value, optionally scaled by the phone's media volume. */
+    private val volume: Int
+        get() {
+            val slider = preferences.getInt(Settings.VOLUME, 100)
+            if (!preferences.getBoolean(Settings.PHONE_BUTTONS, false)) return slider
+            val manager = getSystemService(AudioManager::class.java)
+            val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            return slider * manager.getStreamVolume(AudioManager.STREAM_MUSIC) / max
+        }
+
+    private val volumeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            audio?.volume = volume
+        }
+    }
 
     // Kept in a field: SharedPreferences only holds a weak reference to its listeners.
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == Settings.VOLUME) audio?.volume = volume
+        if (key == Settings.VOLUME || key == Settings.PHONE_BUTTONS) audio?.volume = volume
         if (key == Settings.QUALITY) resizeIfNeeded()
     }
 
@@ -141,6 +159,10 @@ class CastService : Service() {
             it.start()
         }
         preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
+        // Sent by Android whenever a volume button or slider changes the level.
+        val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(volumeReceiver, filter, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(volumeReceiver, filter)
         running = true
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, main)
     }
@@ -233,6 +255,7 @@ class CastService : Service() {
 
     private fun release() {
         running = false
+        runCatching { unregisterReceiver(volumeReceiver) } // not registered before the first start
         preferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         audio?.let {

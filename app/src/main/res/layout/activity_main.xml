@@ -116,6 +116,12 @@
                     android:stepSize="5"
                     android:valueFrom="0"
                     android:valueTo="100" />
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/phoneButtons"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Controlar con los botones del teléfono"
+                    android:textColor="#FFFFFF" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

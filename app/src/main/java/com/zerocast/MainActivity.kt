@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.slider.Slider
+import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
 import com.zerocast.capture.CastService
 
@@ -72,6 +73,12 @@ class MainActivity : AppCompatActivity() {
         slider.addOnChangeListener { _, value, _ ->
             volumeLabel.text = "${value.toInt()} %"
             preferences.edit().putInt(Settings.VOLUME, value.toInt()).apply()
+        }
+
+        val phoneButtons = findViewById<SwitchMaterial>(R.id.phoneButtons)
+        phoneButtons.isChecked = preferences.getBoolean(Settings.PHONE_BUTTONS, false)
+        phoneButtons.setOnCheckedChangeListener { _, checked ->
+            preferences.edit().putBoolean(Settings.PHONE_BUTTONS, checked).apply()
         }
 
         findViewById<MaterialButton>(R.id.start).setOnClickListener {

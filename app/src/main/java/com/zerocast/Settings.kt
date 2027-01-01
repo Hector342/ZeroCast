@@ -6,6 +6,7 @@ object Settings {
     const val HOST = "host"
     const val QUALITY = "quality"
     const val VOLUME = "volume"
+    const val PHONE_BUTTONS = "phone_buttons"
 }
 
 enum class Quality(val maxSide: Int, val fps: Int, val bitrate: Int, val summary: String) {

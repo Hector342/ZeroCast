@@ -68,7 +68,7 @@ En la ventana de video, `f` alterna pantalla completa, `w` acerca la imagen, `W`
 | Fluida | 1280 px, 120 fps, 12 Mbps |
 | Ultra | 2560 px, 60 fps, 24 Mbps |
 
-El control de volumen (0 a 100 %) ajusta el audio que se envía. El volumen de la PC marca el máximo.
+El control de volumen (0 a 100 %) ajusta el audio que se envía. El volumen de la PC marca el máximo. Con **Controlar con los botones del teléfono** activado, el volumen multimedia del teléfono también lo sube y baja durante la transmisión.
 
 ## Mejorar el enlace y reducir el retraso
 1. **Usa anclaje USB.** Actívalo en los ajustes de red del teléfono y escribe en la app la nueva IP de la PC. Es la opción más estable.
